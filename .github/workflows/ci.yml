@@ -7,10 +7,9 @@
 # When bumping the tools-version: drop every leg below it and keep the newest
 # toolchain running the tests.
 #
-# Swift 6.4 macOS tests run on macos-26 only. This package ships a String Catalog, so SwiftPM
-# generates string symbols by invoking `xcstringstool generate-symbols --language`,
-# and that flag needs a newer xcstringstool than Xcode 16.4 supplies. Xcode 16.4 is
-# the newest the macos-15 runner image carries, so macos-15 stays on Swift 6.2.
+# Each macOS leg selects an Xcode and builds with the Swift it bundles: Xcode 26.3 ships
+# Swift 6.2, 26.6 ships 6.3, and 27 ships 6.4. Xcode 27 legs run on the xcode-27 route
+# output, since the macos-26 image has no Xcode 27.
 
 name: CI
 
@@ -26,34 +25,30 @@ concurrency:
 
 jobs:
   route:
-    uses: RISCfuture/ci-workflows/.github/workflows/minerva-route.yml@1.1.0
+    uses: RISCfuture/ci-workflows/.github/workflows/minerva-route.yml@404aac45b615cb9e43e5b3cd14c38be4d23efafa
     permissions:
       contents: read
   tests:
-    name: Build and Test
     needs: route
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: macos-15
-            swift: "6.2"
-            test: true
+            xcode: "26.3"
           - os: macos-26
-            swift: "6.2"
-            test: true
+            xcode: "26.3"
           - os: macos-26
-            swift: "6.3"
-            test: true
+            xcode: "26.6"
           - os: macos-26
-            swift: "6.4.2"
-            test: true
-    runs-on: ${{ (matrix.os == 'macos-26' || matrix.os == 'macos-latest') && matrix.swift == '6.4.2' && fromJSON(needs.route.outputs[matrix.os]) || matrix.os }}
+            xcode: "27"
+    name: Build and Test (${{ matrix.os }}, Xcode ${{ matrix.xcode }})
+    runs-on: ${{ matrix.xcode == '27' && fromJSON(needs.route.outputs.xcode-27) || matrix.os }}
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: SwiftyLab/setup-swift@v1.14.2
+      - uses: maxim-lobanov/setup-xcode@v1.7.0
         with:
-          swift-version: ${{ matrix.swift }}
+          xcode-version: ${{ matrix.xcode }}
       - name: Cache SwiftPM build products
         uses: actions/cache@v6.1.0
         with:
@@ -61,13 +56,12 @@ jobs:
             .build
             ~/.cache/org.swift.swiftpm
             ~/Library/Caches/org.swift.swiftpm
-          key: swiftpm-test-${{ matrix.os }}-swift${{ matrix.swift }}-${{ hashFiles('Package.resolved') }}
+          key: swiftpm-test-${{ matrix.os }}-xcode${{ matrix.xcode }}-${{ hashFiles('Package.resolved') }}
       - name: Install liblzma
         run: brew install xz || true
       - name: Build
         run: swift build -v
       - name: Test
-        if: matrix.test
         run: swift test -v
   test-ios:
     name: Build for iOS
@@ -97,12 +91,12 @@ jobs:
   documentation:
     name: Build Documentation
     if: github.event_name != 'push'
-    runs-on: macos-latest
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: SwiftyLab/setup-swift@v1.14.2
+      - uses: maxim-lobanov/setup-xcode@v1.7.0
         with:
-          swift-version: "6.4.2"
+          xcode-version: "27"
       - name: Cache SwiftPM build products
         uses: actions/cache@v6.1.0
         with:
@@ -110,7 +104,7 @@ jobs:
             .build
             ~/.cache/org.swift.swiftpm
             ~/Library/Caches/org.swift.swiftpm
-          key: swiftpm-docs-macos-latest-swift6.4-${{ hashFiles('Package.resolved') }}
+          key: swiftpm-docs-xcode27-${{ hashFiles('Package.resolved') }}
       - name: Install liblzma
         run: brew install xz
       - name: Build documentation
